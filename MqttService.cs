@@ -12,6 +12,7 @@ public class MqttService : IAsyncDisposable
     private readonly string _topic;
 
     public event Action<Time>? TimeReceived;
+    public event Action<string>? CoopReceived;
 
     public MqttService(string host, int port, string topic)
     {
@@ -37,6 +38,9 @@ public class MqttService : IAsyncDisposable
         await _client.SubscribeAsync(Topics.Log);
         Console.WriteLine($"[MQTT] Abonné au topic {Topics.Log}");
 
+        await _client.SubscribeAsync(Topics.Coop);
+        Console.WriteLine($"[MQTT] Abonné au topic {Topics.Coop}");
+
         await _client.SubscribeAsync(_topic);
         Console.WriteLine($"[MQTT] Abonné au topic {_topic}");
     }
@@ -50,6 +54,13 @@ public class MqttService : IAsyncDisposable
         if (e.ApplicationMessage.Topic == Topics.Log)
         {
             Logs.Save(json, "recus.log");
+            return Task.CompletedTask;
+        }
+
+        // réponses de la coop
+        if (e.ApplicationMessage.Topic == Topics.Coop)
+        {
+            CoopReceived?.Invoke(json);
             return Task.CompletedTask;
         }
 

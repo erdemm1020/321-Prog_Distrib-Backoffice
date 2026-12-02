@@ -18,6 +18,9 @@ public partial class MainWindow : Window
     MqttService? mqtt;
     bool? dernierOuvert;
     Time? dernierTemps;
+    Guid? idEnregistrement;   // id de la demande register en attente de réponse
+    bool enregistre;          // la coop a confirmé : on peut envoyer setStatus
+    bool statutAEnvoyer;      // envoyer le statut dès que l'heure est connue
     readonly TextBlock[] dayLabels = new TextBlock[7];
 
     public MainWindow()
@@ -61,6 +64,9 @@ public partial class MainWindow : Window
         try
         {
             mqtt = new MqttService("mqtt.blue.section-inf.ch", 1883, Topics.Heure);
+
+            mqtt.CoopReceived += json =>
+                Dispatcher.UIThread.Post(() => OnCoopRecu(json));
 
             mqtt.TimeReceived += time =>
             {
@@ -199,7 +205,14 @@ public partial class MainWindow : Window
 
         // log seulement quand l'état change (ouverture ou fermeture)
         if (dernierOuvert != null && dernierOuvert != ouvert)
+        {
             _ = EnvoyerLogAsync(time.UnixTimeStamp, $"{business?.Name} is {(ouvert ? "open" : "closed")}");
+            if (enregistre) _ = EnvoyerStatutAsync(ouvert);
+        }
+        else if (enregistre && statutAEnvoyer)
+        {
+            _ = EnvoyerStatutAsync(ouvert);
+        }
         dernierOuvert = ouvert;
     }
 
@@ -250,31 +263,75 @@ public partial class MainWindow : Window
     {
         if (business == null)
         {
-            LogStatus.Text = "Enregistrement impossible : aucun commerce chargé. Rien envoyé.";
+            CoopStatus.Text = "Enregistrement impossible : aucun commerce chargé. Rien envoyé.";
             return;
         }
 
         RegisterButton.IsEnabled = false;
         try
         {
-            string message = Coop.MessageEnregistrement(
-                business, Cles.ClePublique(), Guid.NewGuid(), DateTimeOffset.UtcNow);
+            var id = Guid.NewGuid();
+            string message = Coop.MessageEnregistrement(business, Cles.ClePublique(), id, DateTimeOffset.UtcNow);
+
+            // on attend la réponse de la coop avant d'envoyer le statut
+            enregistre = false;
+            idEnregistrement = id;
 
             bool envoye = mqtt != null && await mqtt.PublishAsync(Topics.Coop, message);
             Console.WriteLine($"[Coop] Enregistrement {(envoye ? "envoyé" : "NON envoyé")} sur {Topics.Coop} ({message.Length / 1024} Ko)");
 
-            LogStatus.Text = envoye
-                ? $"Enregistrement envoyé sur {Topics.Coop} ({message.Length / 1024} Ko)"
+            if (!envoye) idEnregistrement = null;
+            CoopStatus.Text = envoye
+                ? $"Enregistrement envoyé ({message.Length / 1024} Ko), attente de la coop..."
                 : "Enregistrement non envoyé : MQTT pas connecté";
         }
         catch (Exception ex)
         {
-            LogStatus.Text = $"Enregistrement non envoyé : {ex.Message}";
+            idEnregistrement = null;
+            CoopStatus.Text = $"Enregistrement non envoyé : {ex.Message}";
         }
         finally
         {
             RegisterButton.IsEnabled = true;
         }
+    }
+
+    // message reçu sur le topic coop : si c'est la confirmation de notre register, on envoie notre statut
+    private void OnCoopRecu(string json)
+    {
+        if (business == null || idEnregistrement == null) return;
+        if (!Coop.EstReponseEnregistrement(json, business.Id, idEnregistrement.Value)) return;
+
+        idEnregistrement = null;
+        enregistre = true;
+        CoopStatus.Text = "Enregistré auprès de la coop.";
+
+        // statut actuel tout de suite, ou dès que l'heure arrive
+        statutAEnvoyer = true;
+        if (dernierTemps != null)
+            _ = EnvoyerStatutAsync(Horaires.EstOuvert(dernierTemps.LocalTime));
+    }
+
+    private async Task EnvoyerStatutAsync(bool ouvert)
+    {
+        if (business == null) return;
+        statutAEnvoyer = false;
+
+        bool envoye = false;
+        try
+        {
+            string message = Coop.MessageStatut(business, ouvert, Guid.NewGuid(), DateTimeOffset.UtcNow);
+            envoye = mqtt != null && await mqtt.PublishAsync(Topics.Coop, message);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[Coop] Statut erreur : {ex.Message}");
+        }
+
+        if (!envoye) statutAEnvoyer = true; // on réessaie au prochain message d'heure
+        string etat = ouvert ? "open" : "closed";
+        Console.WriteLine($"[Coop] Statut {etat} {(envoye ? "envoyé" : "NON envoyé")}");
+        CoopStatus.Text = envoye ? $"Statut envoyé à la coop : {etat}" : $"Statut non envoyé : {etat}";
     }
 
     // barre de titre XP : déplacer, réduire, agrandir, fermer

@@ -86,6 +86,11 @@
             Click="OnClick_ExportButton"
             HorizontalAlignment="Right" />
 
+        <TextBlock x:Name="CoopStatus"
+               Foreground="Black"
+               FontSize="10"
+               HorizontalAlignment="Right" />
+
         <TextBlock x:Name="LogStatus"
               
                Foreground="Black"
