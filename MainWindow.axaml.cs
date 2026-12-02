@@ -114,6 +114,7 @@ public partial class MainWindow : Window
 
         TopicHeureBox.Text = Topics.Heure;
         TopicLogBox.Text = Topics.Log;
+        TopicCoopBox.Text = Topics.Coop;
     }
 
     private void OnClick_SaveHoraires(object? sender, RoutedEventArgs e)
@@ -144,9 +145,9 @@ public partial class MainWindow : Window
 
     private async void OnClick_SaveTopics(object? sender, RoutedEventArgs e)
     {
-        if (!Topics.Modifier(TopicHeureBox.Text, TopicLogBox.Text))
+        if (!Topics.Modifier(TopicHeureBox.Text, TopicLogBox.Text, TopicCoopBox.Text))
         {
-            TopicsStatus.Text = "Erreur : deux topics différents, non vides, sans + ni #.";
+            TopicsStatus.Text = "Erreur : topics différents, non vides, sans + ni #.";
             return;
         }
 
@@ -242,6 +243,38 @@ public partial class MainWindow : Window
         var bytes2 = Convert.FromBase64String(logo[(logo.IndexOf(',') + 1)..]);
         BusinessImage.Source = new Bitmap(new MemoryStream(bytes2));
 
+    }
+
+    // envoie les données du commerce à la coop (topic Coop), sans rien changer en local
+    private async void OnClick_Register(object? sender, RoutedEventArgs e)
+    {
+        if (business == null)
+        {
+            LogStatus.Text = "Enregistrement impossible : aucun commerce chargé. Rien envoyé.";
+            return;
+        }
+
+        RegisterButton.IsEnabled = false;
+        try
+        {
+            string message = Coop.MessageEnregistrement(
+                business, Cles.ClePublique(), Guid.NewGuid(), DateTimeOffset.UtcNow);
+
+            bool envoye = mqtt != null && await mqtt.PublishAsync(Topics.Coop, message);
+            Console.WriteLine($"[Coop] Enregistrement {(envoye ? "envoyé" : "NON envoyé")} sur {Topics.Coop} ({message.Length / 1024} Ko)");
+
+            LogStatus.Text = envoye
+                ? $"Enregistrement envoyé sur {Topics.Coop} ({message.Length / 1024} Ko)"
+                : "Enregistrement non envoyé : MQTT pas connecté";
+        }
+        catch (Exception ex)
+        {
+            LogStatus.Text = $"Enregistrement non envoyé : {ex.Message}";
+        }
+        finally
+        {
+            RegisterButton.IsEnabled = true;
+        }
     }
 
     // barre de titre XP : déplacer, réduire, agrandir, fermer

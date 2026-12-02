@@ -78,6 +78,10 @@
               
                HorizontalAlignment="Right" />
 
+        <Button x:Name="RegisterButton" Classes="xp" Content="S'enregistrer"
+            Click="OnClick_Register"
+            HorizontalAlignment="Right" />
+
         <Button Classes="xp" Content="Exporter JSON"
             Click="OnClick_ExportButton"
             HorizontalAlignment="Right" />
@@ -121,6 +125,8 @@
             <TextBox x:Name="TopicHeureBox" />
             <TextBlock Text="Topic des logs" />
             <TextBox x:Name="TopicLogBox" />
+            <TextBlock Text="Topic de la coop (enregistrement)" />
+            <TextBox x:Name="TopicCoopBox" />
 
             <Button x:Name="TopicsButton" Classes="xp" Content="Enregistrer" Click="OnClick_SaveTopics"
                     HorizontalAlignment="Right" />
