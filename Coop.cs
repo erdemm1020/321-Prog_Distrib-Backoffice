@@ -22,13 +22,13 @@ public static class Coop
                 {
                     commerce.Id,
                     commerce.Name,
-                    Logo = DataUri(commerce.Logo),
+                    Logo = Images.Compacter(commerce.Logo),
                     PublicKey = clePublique,
                     Special = new
                     {
                         commerce.Special.Id,
                         commerce.Special.Name,
-                        Picture = DataUri(commerce.Special.Picture),
+                        Picture = Images.Compacter(commerce.Special.Picture),
                         // en centimes : 3.25 CHF -> 325
                         Price = (int)Math.Round((decimal)commerce.Special.Price * 100)
                     }
