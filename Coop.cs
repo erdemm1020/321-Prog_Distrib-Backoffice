@@ -45,25 +45,36 @@ public static class Coop
             args = new { status = ouvert ? "open" : "closed" }
         });
 
-    // true si la coop confirme (status ok) notre demande d'enregistrement : to = notre Id, ref = id envoyé
-    public static bool EstReponseEnregistrement(string json, string commerceId, Guid idDemande)
+    // Réponse de la coop : à = destinataire, commande = ex. registerReply / setStatusReply,
+    // statut = ok ou error, ref = id de notre demande, etat = args.status (open / closed)
+    public record Reponse(string A, string Commande, string Statut, string Ref, string? Etat)
+    {
+        public bool EstOk => Statut.Equals("ok", StringComparison.OrdinalIgnoreCase);
+
+        public bool EstReponseDe(string commande) =>
+            Commande.StartsWith(commande, StringComparison.OrdinalIgnoreCase)
+            && Commande.EndsWith("reply", StringComparison.OrdinalIgnoreCase);
+    }
+
+    // Lit une réponse de la coop. Retourne null si le message n'en est pas une (ou si le JSON est cassé).
+    public static Reponse? LireReponse(string json)
     {
         try
         {
             JsonNode? m = JsonNode.Parse(json);
             JsonNode? payload = m?["payload"];
 
+            string? a = m?["to"]?.GetValue<string>();
             string? commande = payload?["command"]?.GetValue<string>();
-            return m?["to"]?.GetValue<string>() == commerceId
-                && commande != null
-                && commande.StartsWith("register", StringComparison.OrdinalIgnoreCase)
-                && commande.EndsWith("reply", StringComparison.OrdinalIgnoreCase)
-                && string.Equals(payload?["status"]?.GetValue<string>(), "ok", StringComparison.OrdinalIgnoreCase)
-                && payload?["ref"]?.GetValue<string>() == idDemande.ToString();
+            string? statut = payload?["status"]?.GetValue<string>();
+            string? reference = payload?["ref"]?.GetValue<string>();
+            if (a == null || commande == null || statut == null || reference == null) return null;
+
+            return new Reponse(a, commande, statut, reference, payload?["args"]?["status"]?.GetValue<string>());
         }
         catch (Exception)
         {
-            return false;
+            return null;
         }
     }
 

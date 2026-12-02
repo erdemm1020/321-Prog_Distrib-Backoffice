@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
 using Avalonia.Controls;
@@ -18,9 +19,15 @@ public partial class MainWindow : Window
     MqttService? mqtt;
     bool? dernierOuvert;
     Time? dernierTemps;
+    Time? dernierTempsDirect; // dernière heure reçue par MQTT (pas celle sauvegardée)
     Guid? idEnregistrement;   // id de la demande register en attente de réponse
-    bool enregistre;          // la coop a confirmé : on peut envoyer setStatus
-    bool statutAEnvoyer;      // envoyer le statut dès que l'heure est connue
+    readonly HashSet<string> statutsEnAttente = new(); // ids des setStatus sans réponse
+    int essaisEnregistrement; // réenregistrements automatiques de suite
+    DispatcherTimer? verification;
+
+    // La coop dit "erreur" au setStatus si on n'est pas enregistré : on vérifie à intervalle régulier
+    const int VerificationSecondes = 60;
+    const int EssaisMax = 3;
     readonly TextBlock[] dayLabels = new TextBlock[7];
 
     public MainWindow()
@@ -57,6 +64,10 @@ public partial class MainWindow : Window
         }
 
         _ = InitMqttAsync();
+
+        verification = new DispatcherTimer { Interval = TimeSpan.FromSeconds(VerificationSecondes) };
+        verification.Tick += (_, _) => VerifierEnregistrement();
+        verification.Start();
     }
 
     private async Task InitMqttAsync()
@@ -72,8 +83,13 @@ public partial class MainWindow : Window
             {
                 Dispatcher.UIThread.Post(() =>
                 {
+                    bool premiere = dernierTempsDirect == null;
+                    dernierTempsDirect = time;
                     UnixTimeStamp.Text = time.ToString();
                     AfficherOuverture(time);
+
+                    // premier contrôle dès la première heure reçue
+                    if (premiere) VerifierEnregistrement();
                 });
             };
 
@@ -88,6 +104,7 @@ public partial class MainWindow : Window
     protected override async void OnClosed(EventArgs e)
     {
         base.OnClosed(e);
+        verification?.Stop();
         if (mqtt != null) await mqtt.DisposeAsync();
     }
 
@@ -207,10 +224,6 @@ public partial class MainWindow : Window
         if (dernierOuvert != null && dernierOuvert != ouvert)
         {
             _ = EnvoyerLogAsync(time.UnixTimeStamp, $"{business?.Name} is {(ouvert ? "open" : "closed")}");
-            if (enregistre) _ = EnvoyerStatutAsync(ouvert);
-        }
-        else if (enregistre && statutAEnvoyer)
-        {
             _ = EnvoyerStatutAsync(ouvert);
         }
         dernierOuvert = ouvert;
@@ -258,8 +271,14 @@ public partial class MainWindow : Window
 
     }
 
-    // envoie les données du commerce à la coop (topic Coop), sans rien changer en local
     private async void OnClick_Register(object? sender, RoutedEventArgs e)
+    {
+        essaisEnregistrement = 0;
+        await EnregistrerAsync();
+    }
+
+    // envoie les données du commerce à la coop (topic Coop), sans rien changer en local
+    private async Task EnregistrerAsync()
     {
         if (business == null)
         {
@@ -274,7 +293,6 @@ public partial class MainWindow : Window
             string message = Coop.MessageEnregistrement(business, Cles.ClePublique(), id, DateTimeOffset.UtcNow);
 
             // on attend la réponse de la coop avant d'envoyer le statut
-            enregistre = false;
             idEnregistrement = id;
 
             bool envoye = mqtt != null && await mqtt.PublishAsync(Topics.Coop, message);
@@ -296,31 +314,67 @@ public partial class MainWindow : Window
         }
     }
 
-    // message reçu sur le topic coop : si c'est la confirmation de notre register, on envoie notre statut
+    // Contrôle : on envoie le statut actuel. Si la coop répond "erreur", on n'est plus enregistré.
+    private void VerifierEnregistrement()
+    {
+        if (business == null || dernierTempsDirect == null || idEnregistrement != null) return;
+        _ = EnvoyerStatutAsync(Horaires.EstOuvert(dernierTempsDirect.LocalTime));
+    }
+
+    // message reçu sur le topic coop
     private void OnCoopRecu(string json)
     {
-        if (business == null || idEnregistrement == null) return;
-        if (!Coop.EstReponseEnregistrement(json, business.Id, idEnregistrement.Value)) return;
+        var r = Coop.LireReponse(json);
+        if (r == null || business == null || r.A != business.Id) return;
 
-        idEnregistrement = null;
-        enregistre = true;
-        CoopStatus.Text = "Enregistré auprès de la coop.";
+        if (r.EstReponseDe("register") && idEnregistrement != null && r.Ref == idEnregistrement.ToString())
+        {
+            idEnregistrement = null;
+            if (!r.EstOk)
+            {
+                CoopStatus.Text = $"Enregistrement refusé par la coop ({r.Statut})";
+                return;
+            }
 
-        // statut actuel tout de suite, ou dès que l'heure arrive
-        statutAEnvoyer = true;
-        if (dernierTemps != null)
-            _ = EnvoyerStatutAsync(Horaires.EstOuvert(dernierTemps.LocalTime));
+            CoopStatus.Text = "Enregistré auprès de la coop.";
+            VerifierEnregistrement(); // statut tout de suite
+        }
+        else if (r.EstReponseDe("setStatus") && statutsEnAttente.Remove(r.Ref))
+        {
+            if (r.EstOk)
+            {
+                essaisEnregistrement = 0;
+                CoopStatus.Text = $"Statut confirmé par la coop : {r.Etat}";
+                return;
+            }
+
+            // erreur = la coop ne nous connaît plus : on se réenregistre
+            if (idEnregistrement != null) return;
+            if (essaisEnregistrement >= EssaisMax)
+            {
+                CoopStatus.Text = $"Toujours pas enregistré après {EssaisMax} essais : clique S'enregistrer.";
+                return;
+            }
+
+            essaisEnregistrement++;
+            CoopStatus.Text = $"Plus enregistré : nouvel enregistrement ({essaisEnregistrement}/{EssaisMax})...";
+            _ = EnregistrerAsync();
+        }
     }
 
     private async Task EnvoyerStatutAsync(bool ouvert)
     {
         if (business == null) return;
-        statutAEnvoyer = false;
+
+        string etat = ouvert ? "open" : "closed";
+        var id = Guid.NewGuid();
+        if (statutsEnAttente.Count > 100) statutsEnAttente.Clear(); // réponses jamais venues
+        statutsEnAttente.Add(id.ToString());
 
         bool envoye = false;
         try
         {
-            string message = Coop.MessageStatut(business, ouvert, Guid.NewGuid(), DateTimeOffset.UtcNow);
+            string message = Coop.MessageStatut(business, ouvert, id, DateTimeOffset.UtcNow);
             envoye = mqtt != null && await mqtt.PublishAsync(Topics.Coop, message);
         }
         catch (Exception ex)
@@ -328,8 +382,7 @@ public partial class MainWindow : Window
             Console.WriteLine($"[Coop] Statut erreur : {ex.Message}");
         }
 
-        if (!envoye) statutAEnvoyer = true; // on réessaie au prochain message d'heure
-        string etat = ouvert ? "open" : "closed";
+        if (!envoye) statutsEnAttente.Remove(id.ToString());
         Console.WriteLine($"[Coop] Statut {etat} {(envoye ? "envoyé" : "NON envoyé")}");
         CoopStatus.Text = envoye ? $"Statut envoyé à la coop : {etat}" : $"Statut non envoyé : {etat}";
     }
