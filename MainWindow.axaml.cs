@@ -22,12 +22,10 @@ public partial class MainWindow : Window
     Time? dernierTempsDirect; // dernière heure reçue par MQTT (pas celle sauvegardée)
     Guid? idEnregistrement;   // id de la demande register en attente de réponse
     readonly HashSet<string> statutsEnAttente = new(); // ids des setStatus sans réponse
-    int essaisEnregistrement; // réenregistrements automatiques de suite
     DispatcherTimer? verification;
 
     // La coop dit "erreur" au setStatus si on n'est pas enregistré : on vérifie à intervalle régulier
     const int VerificationSecondes = 60;
-    const int EssaisMax = 3;
     readonly TextBlock[] dayLabels = new TextBlock[7];
 
     public MainWindow()
@@ -273,7 +271,6 @@ public partial class MainWindow : Window
 
     private async void OnClick_Register(object? sender, RoutedEventArgs e)
     {
-        essaisEnregistrement = 0;
         await EnregistrerAsync();
     }
 
@@ -341,24 +338,10 @@ public partial class MainWindow : Window
         }
         else if (r.EstReponseDe("setStatus") && statutsEnAttente.Remove(r.Ref))
         {
-            if (r.EstOk)
-            {
-                essaisEnregistrement = 0;
-                CoopStatus.Text = $"Statut confirmé par la coop : {r.Etat}";
-                return;
-            }
-
-            // erreur = la coop ne nous connaît plus : on se réenregistre
-            if (idEnregistrement != null) return;
-            if (essaisEnregistrement >= EssaisMax)
-            {
-                CoopStatus.Text = $"Toujours pas enregistré après {EssaisMax} essais : clique S'enregistrer.";
-                return;
-            }
-
-            essaisEnregistrement++;
-            CoopStatus.Text = $"Plus enregistré : nouvel enregistrement ({essaisEnregistrement}/{EssaisMax})...";
-            _ = EnregistrerAsync();
+            // erreur = la coop ne nous connaît pas : on le dit, mais on ne se réenregistre pas tout seul
+            CoopStatus.Text = r.EstOk
+                ? $"Statut confirmé par la coop : {r.Etat}"
+                : "Pas enregistré auprès de la coop : clique S'enregistrer.";
         }
     }
 
