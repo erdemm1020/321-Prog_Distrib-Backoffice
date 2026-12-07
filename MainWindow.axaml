@@ -122,10 +122,14 @@
     </TabItem>
 
     <TabItem Header="Topics">
-        <HeaderedContentControl Classes="groupe" Header="Topics MQTT" Margin="12" Width="320"
+        <HeaderedContentControl Classes="groupe" Header="Serveur et topics MQTT" Margin="12" Width="320"
                                 HorizontalAlignment="Left" VerticalAlignment="Top">
         <StackPanel Spacing="6">
 
+            <TextBlock Text="Adresse du serveur" />
+            <TextBox x:Name="AdresseBox" />
+            <TextBlock Text="Port" />
+            <TextBox x:Name="PortBox" />
             <TextBlock Text="Topic de l'heure" />
             <TextBox x:Name="TopicHeureBox" />
             <TextBlock Text="Topic des logs" />

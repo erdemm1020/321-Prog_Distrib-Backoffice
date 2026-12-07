@@ -33,6 +33,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         Horaires.Charger();
         Topics.Charger();
+        Serveur.Charger();
         CreerHoraires();
         RemplirPanneaux();
 
@@ -68,11 +69,12 @@ public partial class MainWindow : Window
         verification.Start();
     }
 
-    private async Task InitMqttAsync()
+    // retourne false si la connexion au serveur a échoué
+    private async Task<bool> InitMqttAsync()
     {
         try
         {
-            mqtt = new MqttService("mqtt.blue.section-inf.ch", 1883, Topics.Heure);
+            mqtt = new MqttService(Serveur.Adresse, Serveur.Port, Topics.Heure);
 
             mqtt.CoopReceived += json =>
                 Dispatcher.UIThread.Post(() => OnCoopRecu(json));
@@ -92,10 +94,12 @@ public partial class MainWindow : Window
             };
 
             await mqtt.StartAsync();
+            return true;
         }
         catch (Exception ex)
         {
             Console.WriteLine($"MQTT erreur : {ex.Message}");
+            return false;
         }
     }
 
@@ -133,6 +137,8 @@ public partial class MainWindow : Window
         PauseFinBox.Text = Horaires.Ecrire(Horaires.PauseFin);
         FermetureBox.Text = Horaires.Ecrire(Horaires.Fermeture);
 
+        AdresseBox.Text = Serveur.Adresse;
+        PortBox.Text = Serveur.Port.ToString();
         TopicHeureBox.Text = Topics.Heure;
         TopicLogBox.Text = Topics.Log;
         TopicCoopBox.Text = Topics.Coop;
@@ -166,16 +172,26 @@ public partial class MainWindow : Window
 
     private async void OnClick_SaveTopics(object? sender, RoutedEventArgs e)
     {
+        // on vérifie le serveur d'abord : en cas d'erreur, rien ne change
+        if (!Serveur.EstValide(AdresseBox.Text, PortBox.Text))
+        {
+            TopicsStatus.Text = "Erreur : adresse (ex. localhost) ou port (1 à 65535) incorrect.";
+            return;
+        }
+
         if (!Topics.Modifier(TopicHeureBox.Text, TopicLogBox.Text, TopicCoopBox.Text))
         {
             TopicsStatus.Text = "Erreur : topics différents, non vides, sans + ni #.";
             return;
         }
 
+        Serveur.Modifier(AdresseBox.Text, PortBox.Text);
+
         try
         {
             Topics.Enregistrer();
-            TopicsStatus.Text = "Topics enregistrés.";
+            Serveur.Enregistrer();
+            TopicsStatus.Text = "Réglages enregistrés.";
         }
         catch (Exception ex)
         {
@@ -184,7 +200,7 @@ public partial class MainWindow : Window
 
         RemplirPanneaux();
 
-        // reconnexion pour écouter les nouveaux topics, sans rien envoyer
+        // reconnexion avec le nouveau serveur et les nouveaux topics, sans rien envoyer
         TopicsButton.IsEnabled = false;
         try
         {
@@ -195,7 +211,10 @@ public partial class MainWindow : Window
             Console.WriteLine($"MQTT erreur : {ex.Message}");
         }
         dernierOuvert = null;
-        await InitMqttAsync();
+        bool connecte = await InitMqttAsync();
+        TopicsStatus.Text += connecte
+            ? $" Connecté à {Serveur.Adresse}:{Serveur.Port}."
+            : $" Connexion impossible à {Serveur.Adresse}:{Serveur.Port}.";
         TopicsButton.IsEnabled = true;
     }
 
