@@ -4,28 +4,43 @@ using System.Security.Cryptography;
 
 namespace Backoffice;
 
-// Paire de clés RSA du commerce. La clé privée reste dans Data/cle-privee.pem et n'est jamais envoyée.
+// Paire de clés RSA du commerce, dans ~/.backoffice (hors de bin, pour qu'elle ne soit jamais effacée).
+// private.pem : clé privée PKCS#8, jamais envoyée. public.pem : clé publique, à mettre dans pubkeys.
+// Les deux fichiers peuvent être créés avec openssl :
+//   openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out private.pem
+//   openssl pkey -in private.pem -pubout -out public.pem
 public static class Cles
 {
-    private static string Chemin => Path.Combine(JsonSer.dataFolder, "cle-privee.pem");
+    public static readonly string Dossier =
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".backoffice");
 
-    // Retourne la clé publique (PEM). Crée la paire de clés au premier appel.
+    public static string CheminPrivee => Path.Combine(Dossier, "private.pem");
+    public static string CheminPublique => Path.Combine(Dossier, "public.pem");
+
+    // Retourne la clé publique (PEM). Crée la paire si private.pem n'existe pas encore.
     public static string ClePublique()
     {
         using var rsa = RSA.Create(2048);
 
-        if (File.Exists(Chemin))
+        if (File.Exists(CheminPrivee))
         {
-            rsa.ImportFromPem(File.ReadAllText(Chemin));
+            rsa.ImportFromPem(File.ReadAllText(CheminPrivee));
         }
         else
         {
-            Directory.CreateDirectory(JsonSer.dataFolder);
-            File.WriteAllText(Chemin, rsa.ExportPkcs8PrivateKeyPem());
+            Directory.CreateDirectory(Dossier);
+            File.WriteAllText(CheminPrivee, rsa.ExportPkcs8PrivateKeyPem());
             if (!OperatingSystem.IsWindows())
-                File.SetUnixFileMode(Chemin, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+                File.SetUnixFileMode(CheminPrivee, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            Console.WriteLine($"[Clés] Nouvelle paire créée dans {Dossier}");
         }
 
-        return rsa.ExportSubjectPublicKeyInfoPem();
+        string publique = rsa.ExportSubjectPublicKeyInfoPem();
+
+        // public.pem est recréé s'il manque, mais jamais écrasé
+        if (!File.Exists(CheminPublique))
+            File.WriteAllText(CheminPublique, publique);
+
+        return publique;
     }
 }
