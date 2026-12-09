@@ -257,7 +257,14 @@ public partial class MainWindow : Window
         bool envoye = false;
         try
         {
-            if (mqtt != null) envoye = await mqtt.PublishAsync(Topics.Log, ligne);
+            if (mqtt != null && business != null)
+            {
+                // SERV-Log veut une enveloppe v2 signée, pas une ligne de texte
+                using var cle = Cles.Charger();
+                string enveloppe = Coop.MessageLog(business.Id, "info", message, Guid.NewGuid(),
+                    DateTimeOffset.FromUnixTimeSeconds(unixTimeStamp), cle);
+                envoye = await mqtt.PublishAsync(Topics.Log, enveloppe);
+            }
         }
         catch (Exception ex)
         {
@@ -308,7 +315,8 @@ public partial class MainWindow : Window
         try
         {
             var id = Guid.NewGuid();
-            string message = Coop.MessageEnregistrement(business, Cles.ClePublique(), id, DateTimeOffset.UtcNow);
+            using var cle = Cles.Charger();
+            string message = Coop.MessageEnregistrement(business, id, DateTimeOffset.UtcNow, cle);
 
             // on attend la réponse de la coop avant d'envoyer le statut
             idEnregistrement = id;
@@ -378,7 +386,8 @@ public partial class MainWindow : Window
         bool envoye = false;
         try
         {
-            string message = Coop.MessageStatut(business, ouvert, id, DateTimeOffset.UtcNow);
+            using var cle = Cles.Charger();
+            string message = Coop.MessageStatut(business, ouvert, id, DateTimeOffset.UtcNow, cle);
             envoye = mqtt != null && await mqtt.PublishAsync(Topics.Coop, message);
         }
         catch (Exception ex)

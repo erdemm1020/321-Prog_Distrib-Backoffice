@@ -62,7 +62,7 @@ public class MqttService : IAsyncDisposable
         // un log n'est pas une heure : on l'enregistre et c'est tout
         if (e.ApplicationMessage.Topic == Topics.Log)
         {
-            Logs.Save(json, "recus.log");
+            Logs.Save(Logs.FormaterRecu(json), "recus.log");
             return Task.CompletedTask;
         }
 

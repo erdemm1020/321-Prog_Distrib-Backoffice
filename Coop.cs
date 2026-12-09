@@ -1,4 +1,5 @@
 using System;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -11,8 +12,10 @@ public static class Coop
 
     private static readonly JsonSerializerOptions Options = new(JsonSer.JsonOptions) { WriteIndented = false };
 
-    public static string MessageEnregistrement(Business commerce, string clePublique, Guid id, DateTimeOffset maintenant) =>
-        Enveloppe(commerce.Id, id, maintenant, new
+    // Toutes les enveloppes sont v2 : signées avec la clé privée du commerce (la coop vérifie avec
+    // pubkeys/COM-XXXX.pub.pem). La clé publique n'est plus dans le message.
+    public static string MessageEnregistrement(Business commerce, Guid id, DateTimeOffset maintenant, RSA cle) =>
+        Enveloppe(cle, commerce.Id, Destinataire, "command", id, maintenant, new
         {
             command = "register",
             status = "pending",
@@ -23,7 +26,6 @@ public static class Coop
                     commerce.Id,
                     commerce.Name,
                     Logo = Images.Compacter(commerce.Logo),
-                    PublicKey = clePublique,
                     Special = new
                     {
                         commerce.Special.Id,
@@ -37,13 +39,17 @@ public static class Coop
         });
 
     // Dit à la coop si la boutique est ouverte ou fermée (le commerce doit déjà être enregistré)
-    public static string MessageStatut(Business commerce, bool ouvert, Guid id, DateTimeOffset maintenant) =>
-        Enveloppe(commerce.Id, id, maintenant, new
+    public static string MessageStatut(Business commerce, bool ouvert, Guid id, DateTimeOffset maintenant, RSA cle) =>
+        Enveloppe(cle, commerce.Id, Destinataire, "command", id, maintenant, new
         {
             command = "setStatus",
             status = "pending",
             args = new { status = ouvert ? "open" : "closed" }
         });
+
+    // Log pour SERV-Log (topic des logs) : niveau info, warn ou error. ts = heure de l'événement.
+    public static string MessageLog(string commerceId, string niveau, string texte, Guid id, DateTimeOffset ts, RSA cle) =>
+        Enveloppe(cle, commerceId, "*", "log", id, ts, new { level = niveau, text = texte });
 
     // Réponse de la coop : à = destinataire, commande = ex. registerReply / setStatusReply,
     // statut = ok ou error, ref = id de notre demande, etat = args.status (open / closed)
@@ -78,17 +84,22 @@ public static class Coop
         }
     }
 
-    private static string Enveloppe(string from, Guid id, DateTimeOffset maintenant, object payload) =>
-        JsonSerializer.Serialize(new
+    private static string Enveloppe(RSA cle, string from, string to, string type, Guid id, DateTimeOffset ts, object payload)
+    {
+        var enveloppe = new JsonObject
         {
-            v = 1,
-            id = id.ToString(),
-            from,
-            to = Destinataire,
-            ts = maintenant.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'"),
-            type = "command",
-            payload
-        }, Options);
+            ["v"] = 2,
+            ["id"] = id.ToString(),
+            ["from"] = from,
+            ["to"] = to,
+            ["ts"] = ts.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'"),
+            ["type"] = type,
+            ["payload"] = JsonSerializer.SerializeToNode(payload, Options)
+        };
+
+        EnvelopeSigner.Sign(enveloppe, cle); // ajoute "sig"
+        return enveloppe.ToJsonString(Options);
+    }
 
     // Les images sont stockées en base64 seul : on ajoute "data:image/...;base64,"
     public static string DataUri(string image)
