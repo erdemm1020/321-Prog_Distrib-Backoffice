@@ -28,7 +28,7 @@ public class MqttService : IAsyncDisposable
         var options = new MqttClientOptionsBuilder()
             .WithTcpServer(_host, _port)
             .WithClientId("erdem")
-            .WithCredentials("ict", "321")
+            .WithCredentials("erdem", "321")
             .Build();
 
         await _client.ConnectAsync(options);
