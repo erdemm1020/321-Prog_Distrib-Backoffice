@@ -1,0 +1,8 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contrat/image",
+  "title": "Image (base64 précédé de ses metadatas)",
+  "type": "string",
+  "pattern": "^data:image/(png|jpeg|webp|gif|svg\\+xml);base64,[A-Za-z0-9+/]+={0,2}$",
+  "description": "image en base64 précédée de ses metadatas (data URI), ex. data:image/jpeg;base64,/9j/4AAQ..."
+}

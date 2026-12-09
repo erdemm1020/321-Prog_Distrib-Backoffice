@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contrat/bp",
+  "title": "Payload bp (Boulangerie-Pâtisserie et sa spécialité)",
+  "type": "object",
+  "required": [
+    "Id",
+    "Name",
+    "Logo",
+    "Special"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "Id": {
+      "type": "string",
+      "pattern": "^COM-[0-9]{4}$",
+      "description": "identifiant de la BP, ex. COM-0112"
+    },
+    "Name": {
+      "type": "string",
+      "minLength": 4
+    },
+    "Logo": {
+      "$ref": "image"
+    },
+    "Special": {
+      "$ref": "specialty"
+    }
+  }
+}

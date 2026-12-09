@@ -1,0 +1,33 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "contrat/specialty",
+    "title": "Spécialité (Product)",
+    "type": "object",
+    "required": [
+        "Id",
+        "Name",
+        "Picture",
+        "Price"
+    ],
+    "additionalProperties": true,
+    "properties": {
+        "Id": {
+            "type": "string",
+            "pattern": "^PROD-[0-9]{4}$",
+            "description": "Identifiant du produit au format PROD-XXXX (4 chiffres)"
+        },
+        "Name": {
+            "type": "string",
+            "minLength": 2,
+            "description": "Nom du produit"
+        },
+        "Picture": {
+            "$ref": "image"
+        },
+        "Price": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Prix du produit en centimes"
+        }
+    }
+}

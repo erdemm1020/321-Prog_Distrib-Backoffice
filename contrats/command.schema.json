@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contrat/command",
+  "title": "Payload command",
+  "type": "object",
+  "required": [
+    "command",
+    "status"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "command": {
+      "type": "string",
+      "minLength": 1,
+      "description": "nom de l'action demandée, ex. open, close, set_special"
+    },
+    "status": {
+      "enum": [
+        "pending",
+        "ok",
+        "error"
+      ],
+      "description": "pending = requête ; ok / error = réponse"
+    },
+    "ref": {
+      "type": "string",
+      "format": "uuid",
+      "description": "id de l'enveloppe de la requête à laquelle on répond"
+    },
+    "args": {
+      "type": "object",
+      "description": "paramètres (requête) ou résultat (réponse)"
+    },
+    "message": {
+      "type": "string",
+      "minLength": 1,
+      "description": "explication lisible, surtout si status = error"
+    }
+  }
+}

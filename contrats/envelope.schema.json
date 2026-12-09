@@ -1,50 +1,63 @@
 {
-    "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "$id": "contrat/envelope",
-    "title": "Enveloppe",
-    "type": "object",
-    "required": [
-        "v",
-        "id",
-        "from",
-        "to",
-        "ts",
-        "type",
-        "payload"
-    ],
-    "additionalProperties": false,
-    "properties": {
-        "v": {
-            "const": 1
-        },
-        "id": {
-            "type": "string",
-            "format": "uuid"
-        },
-        "from": {
-            "type": "string",
-            "minLength": 1,
-            "description": "nom du nœud émetteur"
-        },
-        "to": {
-            "type": "string",
-            "minLength": 1,
-            "description": "nom d'un nœud, ou * pour tous"
-        },
-        "ts": {
-            "type": "string",
-            "format": "date-time",
-            "description": "UTC, ISO 8601"
-        },
-        "type": {
-            "enum": [
-                "time",
-                "log"
-            ],
-            "description": "nom du schéma du payload ; limité à time et log pour le moment"
-        },
-        "payload": {
-            "type": "object"
-        }
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contrat/envelope",
+  "title": "Enveloppe",
+  "type": "object",
+  "required": [
+    "v",
+    "id",
+    "from",
+    "to",
+    "ts",
+    "type",
+    "payload"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "v": {
+      "enum": [1, 2],
+      "description": "version du protocole : 2 = enveloppe signée (sig) ; 1 = ancienne enveloppe, jamais signée, tolérée pendant la transition"
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "from": {
+      "type": "string",
+      "minLength": 1,
+      "description": "nom du nœud émetteur"
+    },
+    "to": {
+      "type": "string",
+      "minLength": 1,
+      "description": "nom d'un nœud, ou * pour tous"
+    },
+    "ts": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC, ISO 8601"
+    },
+    "type": {
+      "enum": [
+        "time",
+        "log",
+        "command"
+      ],
+      "description": "nom du schéma du payload : time, log ou command"
+    },
+    "payload": {
+      "type": "object"
+    },
+    "sig": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9+/]+={0,2}$",
+      "description": "v2 : signature de l'émetteur, en base64. RSA PKCS#1 v1.5 SHA-256 sur l'enveloppe entière sans sig, en JSON canonique (RFC 8785) encodé en UTF-8"
     }
+  },
+  "if": {
+    "$comment": "v2 : sig obligatoire, sans exception",
+    "properties": { "v": { "const": 2 } },
+    "required": ["v"]
+  },
+  "then": { "required": ["sig"] }
 }
