@@ -74,7 +74,7 @@ public partial class MainWindow : Window
     {
         try
         {
-            mqtt = new MqttService(Serveur.Adresse, Serveur.Port, Topics.Heure);
+            mqtt = new MqttService(Serveur.Adresse, Serveur.Port, Topics.Heure, Serveur.Utilisateur, Serveur.MotDePasse);
 
             mqtt.CoopReceived += json =>
                 Dispatcher.UIThread.Post(() => OnCoopRecu(json));
@@ -139,6 +139,8 @@ public partial class MainWindow : Window
 
         AdresseBox.Text = Serveur.Adresse;
         PortBox.Text = Serveur.Port.ToString();
+        UtilisateurBox.Text = Serveur.Utilisateur;
+        MotDePasseBox.Text = Serveur.MotDePasse;
         TopicHeureBox.Text = Topics.Heure;
         TopicLogBox.Text = Topics.Log;
         TopicCoopBox.Text = Topics.Coop;
@@ -185,7 +187,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        Serveur.Modifier(AdresseBox.Text, PortBox.Text);
+        Serveur.Modifier(AdresseBox.Text, PortBox.Text, UtilisateurBox.Text, MotDePasseBox.Text);
 
         try
         {

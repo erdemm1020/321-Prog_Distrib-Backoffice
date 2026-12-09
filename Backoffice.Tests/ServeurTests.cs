@@ -35,6 +35,57 @@ namespace MilleMiettes.Tests
         }
 
         [TestMethod]
+        public void Modifier_ChangeLesIdentifiants()
+        {
+            Assert.IsTrue(Serveur.Modifier("localhost", "1883", " alice ", " mot de passe "));
+
+            Assert.AreEqual("alice", Serveur.Utilisateur);
+            Assert.AreEqual(" mot de passe ", Serveur.MotDePasse);
+        }
+
+        [TestMethod]
+        public void Modifier_AdresseIncorrecteNeChangePasLesIdentifiants()
+        {
+            Serveur.Modifier("localhost", "1883", "alice", "secret");
+
+            Assert.IsFalse(Serveur.Modifier("mqtt exemple", "1883", "bob", "autre"));
+
+            Assert.AreEqual("alice", Serveur.Utilisateur);
+            Assert.AreEqual("secret", Serveur.MotDePasse);
+        }
+
+        [TestMethod]
+        public void Charger_RelitLesIdentifiantsEtGardeceuxParDefautSiAbsents()
+        {
+            string avant = JsonSer.dataFolder;
+            JsonSer.dataFolder = Directory.CreateTempSubdirectory().FullName;
+            try
+            {
+                Serveur.Modifier("broker.exemple.ch", "1884", "alice", "secret");
+                Serveur.Enregistrer();
+                Serveur.Modifier("localhost", "1883", "bob", "autre");
+
+                Serveur.Charger();
+                Assert.AreEqual("alice", Serveur.Utilisateur);
+                Assert.AreEqual("secret", Serveur.MotDePasse);
+
+                // ancien serveur.json, sans identifiants : ceux en mémoire ne changent pas
+                File.WriteAllText(Path.Combine(JsonSer.dataFolder, "serveur.json"),
+                    "{ \"Adresse\": \"vieux.exemple.ch\", \"Port\": 1885 }");
+                Serveur.Charger();
+
+                Assert.AreEqual("vieux.exemple.ch", Serveur.Adresse);
+                Assert.AreEqual("alice", Serveur.Utilisateur);
+                Assert.AreEqual("secret", Serveur.MotDePasse);
+            }
+            finally
+            {
+                Directory.Delete(JsonSer.dataFolder, true);
+                JsonSer.dataFolder = avant;
+            }
+        }
+
+        [TestMethod]
         public void Charger_RelitCeQuiEstEnregistre()
         {
             string avant = JsonSer.dataFolder;

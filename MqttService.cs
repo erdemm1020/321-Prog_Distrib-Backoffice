@@ -10,12 +10,16 @@ public class MqttService : IAsyncDisposable
     private readonly string _host;
     private readonly int _port;
     private readonly string _topic;
+    private readonly string? _utilisateur;
+    private readonly string? _motDePasse;
 
     public event Action<Time>? TimeReceived;
     public event Action<string>? CoopReceived;
 
-    public MqttService(string host, int port, string topic)
+    public MqttService(string host, int port, string topic, string? utilisateur = null, string? motDePasse = null)
     {
+        _utilisateur = utilisateur;
+        _motDePasse = motDePasse;
         _host = host;
         _port = port;
         _topic = topic;
@@ -25,10 +29,15 @@ public class MqttService : IAsyncDisposable
 
     public async Task StartAsync()
     {
-        var options = new MqttClientOptionsBuilder()
+        var constructeur = new MqttClientOptionsBuilder()
             .WithTcpServer(_host, _port)
-            .WithClientId("erdem")
-            .WithCredentials("erdem", "321")
+            .WithClientId("erdem");
+
+        // pas de nom d'utilisateur : connexion sans identifiants
+        if (!string.IsNullOrEmpty(_utilisateur))
+            constructeur.WithCredentials(_utilisateur, _motDePasse ?? "");
+
+        var options = constructeur
             .Build();
 
         await _client.ConnectAsync(options);

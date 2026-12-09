@@ -130,6 +130,10 @@
             <TextBox x:Name="AdresseBox" />
             <TextBlock Text="Port" />
             <TextBox x:Name="PortBox" />
+            <TextBlock Text="Nom d'utilisateur" />
+            <TextBox x:Name="UtilisateurBox" />
+            <TextBlock Text="Mot de passe" />
+            <TextBox x:Name="MotDePasseBox" PasswordChar="●" />
             <TextBlock Text="Topic de l'heure" />
             <TextBox x:Name="TopicHeureBox" />
             <TextBlock Text="Topic des logs" />
