@@ -23,9 +23,6 @@ public partial class MainWindow : Window
     Guid? idEnregistrement;   // id de la demande register en attente de réponse
     readonly HashSet<string> statutsEnAttente = new(); // ids des setStatus sans réponse
     DispatcherTimer? verification;
-    readonly Demandes demandes = new();
-    readonly Livraisons livraisons;
-    long? soldeCentimes;       // dernier solde connu
 
     // La coop dit "erreur" au setStatus si on n'est pas enregistré : on vérifie à intervalle régulier
     const int VerificationSecondes = 60;
@@ -34,11 +31,6 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        livraisons = new Livraisons(demandes,
-            async (topic, message) => mqtt != null && await mqtt.PublishAsync(topic, message),
-            Cles.Charger);
-        demandes.SignatureInvalide += service =>
-            Dispatcher.UIThread.Post(() => LivraisonStatus.Text = $"Réponse ignorée : signature de {service} invalide (clé changée ?)");
         Horaires.Charger();
         Topics.Charger();
         Serveur.Charger();
@@ -73,11 +65,7 @@ public partial class MainWindow : Window
         _ = InitMqttAsync();
 
         verification = new DispatcherTimer { Interval = TimeSpan.FromSeconds(VerificationSecondes) };
-        verification.Tick += (_, _) =>
-        {
-            VerifierEnregistrement();
-            _ = ActualiserSoldeAsync();
-        };
+        verification.Tick += (_, _) => VerifierEnregistrement();
         verification.Start();
     }
 
@@ -90,11 +78,6 @@ public partial class MainWindow : Window
 
             mqtt.CoopReceived += json =>
                 Dispatcher.UIThread.Post(() => OnCoopRecu(json));
-
-            mqtt.BankReceived += json =>
-            {
-                if (business != null) demandes.Recevoir(json, business.Id);
-            };
 
             mqtt.TimeReceived += time =>
             {
@@ -111,7 +94,6 @@ public partial class MainWindow : Window
             };
 
             await mqtt.StartAsync();
-            _ = ActualiserSoldeAsync();
             return true;
         }
         catch (Exception ex)
@@ -162,7 +144,6 @@ public partial class MainWindow : Window
         TopicHeureBox.Text = Topics.Heure;
         TopicLogBox.Text = Topics.Log;
         TopicCoopBox.Text = Topics.Coop;
-        TopicBanqueBox.Text = Topics.Banque;
     }
 
     private void OnClick_SaveHoraires(object? sender, RoutedEventArgs e)
@@ -200,7 +181,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (!Topics.Modifier(TopicHeureBox.Text, TopicLogBox.Text, TopicCoopBox.Text, TopicBanqueBox.Text))
+        if (!Topics.Modifier(TopicHeureBox.Text, TopicLogBox.Text, TopicCoopBox.Text))
         {
             TopicsStatus.Text = "Erreur : topics différents, non vides, sans + ni #.";
             return;
@@ -369,9 +350,6 @@ public partial class MainWindow : Window
     // message reçu sur le topic coop
     private void OnCoopRecu(string json)
     {
-        // réponse attendue par une livraison (signature vérifiée dans Demandes)
-        if (business != null && demandes.Recevoir(json, business.Id)) return;
-
         var r = Coop.LireReponse(json);
         if (r == null || business == null || r.A != business.Id) return;
 
@@ -380,7 +358,7 @@ public partial class MainWindow : Window
             idEnregistrement = null;
             if (!r.EstOk)
             {
-                CoopStatus.Text = $"Enregistrement refusé par la coop : {r.Message ?? r.Statut}";
+                CoopStatus.Text = $"Enregistrement refusé par la coop ({r.Statut})";
                 return;
             }
 
@@ -392,7 +370,7 @@ public partial class MainWindow : Window
             // erreur = la coop ne nous connaît pas : on le dit, mais on ne se réenregistre pas tout seul
             CoopStatus.Text = r.EstOk
                 ? $"Statut confirmé par la coop : {r.Etat}"
-                : r.Message ?? "Pas enregistré auprès de la coop : clique S'enregistrer.";
+                : "Pas enregistré auprès de la coop : clique S'enregistrer.";
         }
     }
 
@@ -420,70 +398,6 @@ public partial class MainWindow : Window
         if (!envoye) statutsEnAttente.Remove(id.ToString());
         Console.WriteLine($"[Coop] Statut {etat} {(envoye ? "envoyé" : "NON envoyé")}");
         CoopStatus.Text = envoye ? $"Statut envoyé à la coop : {etat}" : $"Statut non envoyé : {etat}";
-    }
-
-    // solde du compte à la banque ; affiche ce qui a été gagné depuis le dernier contrôle
-    private async Task ActualiserSoldeAsync()
-    {
-        if (business == null) return;
-        try
-        {
-            var (solde, erreur) = await livraisons.DemanderSolde(business.Id);
-            if (solde != null) AfficherSolde(solde.Value);
-            else if (soldeCentimes == null) SoldeText.Text = $"Solde : inconnu ({erreur})";
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"[Banque] Solde erreur : {ex.Message}");
-        }
-    }
-
-    private void AfficherSolde(long solde)
-    {
-        if (soldeCentimes != null && solde > soldeCentimes)
-        {
-            string gain = $"+{Livraisons.Chf(solde - soldeCentimes.Value)}";
-            GainText.Text = $"Argent reçu : {gain}";
-            Logs.Save($"{DateTimeOffset.Now:yyyy-MM-dd'T'HH:mm:sszzz} [info] Argent reçu {gain}, solde {Livraisons.Chf(solde)}");
-        }
-        soldeCentimes = solde;
-        SoldeText.Text = $"Solde : {Livraisons.Chf(solde)}";
-    }
-
-    private async void OnClick_Solde(object? sender, RoutedEventArgs e) => await ActualiserSoldeAsync();
-
-    private async void OnClick_Livrer(object? sender, RoutedEventArgs e)
-    {
-        if (business == null)
-        {
-            LivraisonStatus.Text = "Livraison impossible : aucun commerce chargé. Rien envoyé.";
-            return;
-        }
-        if (!int.TryParse(QuantiteBox.Text?.Trim(), out int quantite) || quantite <= 0)
-        {
-            LivraisonStatus.Text = "Erreur : écris un nombre entier de pâtisseries, plus grand que 0.";
-            return;
-        }
-
-        LivrerButton.IsEnabled = false; // une seule livraison à la fois
-        try
-        {
-            var solde = await livraisons.Livrer(business, quantite, texte =>
-            {
-                LivraisonStatus.Text = texte;
-                Logs.Save($"{DateTimeOffset.Now:yyyy-MM-dd'T'HH:mm:sszzz} [info] {texte}");
-            });
-            if (solde != null) AfficherSolde(solde.Value);
-            else await ActualiserSoldeAsync();
-        }
-        catch (Exception ex)
-        {
-            LivraisonStatus.Text = $"Livraison non envoyée : {ex.Message}";
-        }
-        finally
-        {
-            LivrerButton.IsEnabled = true;
-        }
     }
 
     // barre de titre XP : déplacer, réduire, agrandir, fermer

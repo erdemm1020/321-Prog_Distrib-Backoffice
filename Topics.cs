@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Linq;
 using System.Text.Json;
 
 namespace Backoffice;
@@ -11,33 +10,31 @@ public static class Topics
     public static string Heure { get; private set; } = "umddcmid3b/timebackup";
     public static string Log { get; private set; } = "umddcmid3b/log";
     public static string Coop { get; private set; } = "umddcmid3b/coop";
-    public static string Banque { get; private set; } = "umddcmid3b/bank";
 
     private static string Chemin => Path.Combine(JsonSer.dataFolder, "topics.json");
 
-    // Coop et Banque sont null dans un ancien topics.json : on garde alors le topic par défaut
-    private record Donnees(string Heure, string Log, string? Coop = null, string? Banque = null);
+    // Coop est null dans un ancien topics.json : on garde alors le topic par défaut
+    private record Donnees(string Heure, string Log, string? Coop = null);
 
     // Change les topics. Retourne false si un topic est vide, contient + ou #, ou si deux topics sont pareils.
-    public static bool Modifier(string? heure, string? log, string? coop, string? banque)
+    public static bool Modifier(string? heure, string? log, string? coop)
     {
         heure = heure?.Trim();
         log = log?.Trim();
         coop = coop?.Trim();
-        banque = banque?.Trim();
 
-        string?[] tous = { heure, log, coop, banque };
-        if (!tous.All(EstValide) || tous.Distinct().Count() != tous.Length)
+        if (!EstValide(heure) || !EstValide(log) || !EstValide(coop) ||
+            heure == log || heure == coop || log == coop)
             return false;
 
-        (Heure, Log, Coop, Banque) = (heure!, log!, coop!, banque!);
+        (Heure, Log, Coop) = (heure!, log!, coop!);
         return true;
     }
 
     public static void Enregistrer()
     {
         Directory.CreateDirectory(JsonSer.dataFolder);
-        File.WriteAllText(Chemin, JsonSerializer.Serialize(new Donnees(Heure, Log, Coop, Banque), JsonSer.JsonOptions));
+        File.WriteAllText(Chemin, JsonSerializer.Serialize(new Donnees(Heure, Log, Coop), JsonSer.JsonOptions));
     }
 
     public static void Charger()
@@ -47,7 +44,7 @@ public static class Topics
             if (!File.Exists(Chemin)) return;
 
             var d = JsonSerializer.Deserialize<Donnees>(File.ReadAllText(Chemin), JsonSer.JsonOptions);
-            if (d == null || !Modifier(d.Heure, d.Log, d.Coop ?? Coop, d.Banque ?? Banque))
+            if (d == null || !Modifier(d.Heure, d.Log, d.Coop ?? Coop))
                 Console.WriteLine("topics.json incorrect : topics par défaut");
         }
         catch (Exception ex)

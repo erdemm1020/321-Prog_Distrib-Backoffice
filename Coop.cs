@@ -9,7 +9,6 @@ namespace Backoffice;
 public static class Coop
 {
     public const string Destinataire = "SERV-coop";
-    public const string Banque = "SERV-bank";
 
     private static readonly JsonSerializerOptions Options = new(JsonSer.JsonOptions) { WriteIndented = false };
 
@@ -52,42 +51,18 @@ public static class Coop
     public static string MessageLog(string commerceId, string niveau, string texte, Guid id, DateTimeOffset ts, RSA cle) =>
         Enveloppe(cle, commerceId, "*", "log", id, ts, new { level = niveau, text = texte });
 
-    // Livraison de pièces de la spécialité : la coop confirme puis paie quantite x prix
-    public static string MessageLivraison(Business commerce, int quantite, Guid id, DateTimeOffset maintenant, RSA cle) =>
-        Enveloppe(cle, commerce.Id, Destinataire, "command", id, maintenant, new
-        {
-            command = "delivery",
-            status = "pending",
-            args = new { specialty = commerce.Special.Id, quantity = quantite }
-        });
-
-    // Demande du solde du compte à la banque
-    public static string MessageSolde(string commerceId, Guid id, DateTimeOffset maintenant, RSA cle) =>
-        Enveloppe(cle, commerceId, Banque, "command", id, maintenant, new
-        {
-            command = "getBalance",
-            status = "pending"
-        });
-
-    // Réponse d'un service : A = destinataire, Commande = ex. registerReply / deliveryReply,
-    // Statut = ok ou error, Ref = id de notre demande, Message = explication si erreur
-    public record Reponse(string A, string Commande, string Statut, string Ref, string? Message, JsonNode? Args)
+    // Réponse de la coop : à = destinataire, commande = ex. registerReply / setStatusReply,
+    // statut = ok ou error, ref = id de notre demande, etat = args.status (open / closed)
+    public record Reponse(string A, string Commande, string Statut, string Ref, string? Etat)
     {
         public bool EstOk => Statut.Equals("ok", StringComparison.OrdinalIgnoreCase);
-
-        // args.status (open / closed) des réponses setStatusReply
-        public string? Etat => Args?["status"]?.ToString();
-
-        // nombre entier de args (balance, amount, stock), null s'il manque
-        public long? Nombre(string nom) =>
-            Args?[nom] is JsonValue v && v.TryGetValue(out long n) ? n : null;
 
         public bool EstReponseDe(string commande) =>
             Commande.StartsWith(commande, StringComparison.OrdinalIgnoreCase)
             && Commande.EndsWith("reply", StringComparison.OrdinalIgnoreCase);
     }
 
-    // Lit une réponse d'un service. Retourne null si le message n'en est pas une (ou si le JSON est cassé).
+    // Lit une réponse de la coop. Retourne null si le message n'en est pas une (ou si le JSON est cassé).
     public static Reponse? LireReponse(string json)
     {
         try
@@ -101,7 +76,7 @@ public static class Coop
             string? reference = payload?["ref"]?.GetValue<string>();
             if (a == null || commande == null || statut == null || reference == null) return null;
 
-            return new Reponse(a, commande, statut, reference, payload?["message"]?.ToString(), payload?["args"]);
+            return new Reponse(a, commande, statut, reference, payload?["args"]?["status"]?.GetValue<string>());
         }
         catch (Exception)
         {
