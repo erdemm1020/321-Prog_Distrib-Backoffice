@@ -153,6 +153,37 @@ namespace MilleMiettes.Tests
         }
 
         [TestMethod]
+        public void Livraison_EstUneCommandeDeliverySignee()
+        {
+            using RSA cle = RSA.Create(2048);
+
+            var (m, signatureOk) = Lire(Coop.MessageLivraison(UnCommerce(), 12, Guid.NewGuid(), Maintenant, cle), cle);
+
+            Assert.IsTrue(signatureOk);
+            Assert.AreEqual("SERV-coop", m["to"]!.GetValue<string>());
+            Assert.AreEqual("delivery", m["payload"]!["command"]!.GetValue<string>());
+            Assert.AreEqual("PROD-1109", m["payload"]!["args"]!["specialty"]!.GetValue<string>());
+            Assert.AreEqual(12, m["payload"]!["args"]!["quantity"]!.GetValue<int>());
+            Assert.IsTrue(EstValide(Envelope, m));
+            Assert.IsTrue(EstValide(Command, m["payload"]));
+        }
+
+        [TestMethod]
+        public void Solde_EstUneCommandeGetBalanceSignee()
+        {
+            using RSA cle = RSA.Create(2048);
+
+            var (m, signatureOk) = Lire(Coop.MessageSolde("COM-0112", Guid.NewGuid(), Maintenant, cle), cle);
+
+            Assert.IsTrue(signatureOk);
+            Assert.AreEqual("SERV-bank", m["to"]!.GetValue<string>());
+            Assert.AreEqual("getBalance", m["payload"]!["command"]!.GetValue<string>());
+            Assert.AreEqual("pending", m["payload"]!["status"]!.GetValue<string>());
+            Assert.IsTrue(EstValide(Envelope, m));
+            Assert.IsTrue(EstValide(Command, m["payload"]));
+        }
+
+        [TestMethod]
         public void Log_EstUneEnveloppeLogSignee()
         {
             using RSA cle = RSA.Create(2048);
