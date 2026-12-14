@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Threading.Tasks;
 using Avalonia.Controls;
@@ -284,7 +285,7 @@ public partial class MainWindow : Window
         BusinessIdText.Text = $"ID commerce : {business?.Id}";
 
         ProductNameText.Text = business?.Special.Name;
-        ProductPriceText.Text = $"Prix : {business?.Special.Price:0.00} CHF";
+        AfficherPrix();
 
         Time? savedTime = Time.LoadTime();
         UnixTimeStamp.Text = savedTime?.ToString() ?? "Aucune date";
@@ -299,6 +300,13 @@ public partial class MainWindow : Window
         var bytes2 = Convert.FromBase64String(logo[(logo.IndexOf(',') + 1)..]);
         BusinessImage.Source = new Bitmap(new MemoryStream(bytes2));
 
+    }
+
+    private void AfficherPrix()
+    {
+        if (business == null) return;
+        ProductPriceText.Text = $"Prix : {business.Special.Price:0.00} CHF";
+        PrixBox.Text = (Livraisons.Centimes(business.Special.Price) / 100m).ToString("0.00", CultureInfo.InvariantCulture);
     }
 
     private async void OnClick_Register(object? sender, RoutedEventArgs e)
@@ -449,15 +457,30 @@ public partial class MainWindow : Window
             LivraisonStatus.Text = "Erreur : écris un nombre entier de pâtisseries, plus grand que 0.";
             return;
         }
+        if (!Livraisons.LirePrix(PrixBox.Text, out long prix))
+        {
+            LivraisonStatus.Text = "Erreur : écris un prix en CHF, par exemple 1.50 (plus grand que 0).";
+            return;
+        }
+
+        void Etape(string texte)
+        {
+            LivraisonStatus.Text = texte;
+            Logs.Save($"{DateTimeOffset.Now:yyyy-MM-dd'T'HH:mm:sszzz} [info] {texte}");
+        }
 
         LivrerButton.IsEnabled = false; // une seule livraison à la fois
         try
         {
-            var solde = await livraisons.Livrer(business, quantite, texte =>
+            // prix changé : la coop doit le confirmer avant la livraison, sinon rien n'est livré
+            if (prix != Livraisons.Centimes(business.Special.Price))
             {
-                LivraisonStatus.Text = texte;
-                Logs.Save($"{DateTimeOffset.Now:yyyy-MM-dd'T'HH:mm:sszzz} [info] {texte}");
-            });
+                if (!await livraisons.ChangerPrix(business, prix, Etape)) return;
+                business.ExportJson(); // le nouveau prix reste après redémarrage
+                AfficherPrix();
+            }
+
+            var solde = await livraisons.Livrer(business, quantite, Etape);
             if (solde != null) AfficherSolde(solde.Value);
             else await ActualiserSoldeAsync();
         }

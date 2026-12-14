@@ -39,6 +39,58 @@ public class Livraisons
         return solde == null ? (null, "réponse de la banque sans solde") : (solde, null);
     }
 
+    public static long Centimes(float prix) => (long)Math.Round((decimal)prix * 100);
+
+    // "2.50" ou "2,50" -> 250. Plus grand que 0, au plus 10000 CHF, deux décimales au maximum.
+    public static bool LirePrix(string? texte, out long centimes)
+    {
+        centimes = 0;
+        if (!decimal.TryParse(texte?.Trim().Replace(',', '.'), NumberStyles.AllowDecimalPoint,
+                CultureInfo.InvariantCulture, out decimal francs) || francs <= 0 || francs > 10000)
+            return false;
+
+        decimal valeur = francs * 100;
+        if (valeur != Math.Truncate(valeur)) return false;
+
+        centimes = (long)valeur;
+        return true;
+    }
+
+    // La coop paie au prix qu'elle a enregistré : on lui renvoie le commerce (register le met à jour).
+    // Sans confirmation de la coop, l'ancien prix est gardé.
+    public async Task<bool> ChangerPrix(Business commerce, long centimes, Action<string> etape)
+    {
+        float ancien = commerce.Special.Price;
+        bool confirme = false;
+        try
+        {
+            commerce.Special.Price = centimes / 100f;
+
+            var id = Guid.NewGuid();
+            string message;
+            using (var cle = _cle())
+                message = Coop.MessageEnregistrement(commerce, id, DateTimeOffset.UtcNow, cle);
+
+            etape($"Nouveau prix {Chf(centimes)} envoyé à la coop...");
+            bool parti = false;
+            var r = await _demandes.Envoyer(async () => parti = await _publier(Topics.Coop, message),
+                id, Coop.Destinataire, Delai);
+
+            if (r == null)
+                etape(parti ? "Prix non changé : pas de réponse de la coop." : "Prix non changé : MQTT pas connecté.");
+            else if (!r.EstOk)
+                etape($"Prix refusé par la coop : {r.Message ?? r.Statut}");
+            else
+                confirme = true;
+
+            return confirme;
+        }
+        finally
+        {
+            if (!confirme) commerce.Special.Price = ancien;
+        }
+    }
+
     // Livre quantite pièces de la spécialité. etape reçoit chaque message à afficher.
     // Retourne le nouveau solde si le paiement est vérifié, sinon null.
     public async Task<long?> Livrer(Business commerce, int quantite, Action<string> etape)

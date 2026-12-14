@@ -26,6 +26,7 @@ namespace MilleMiettes.Tests
             public bool Refuse;
             public bool MauvaiseSignature;
             public bool Connecte = true;
+            public long Prix = 325; // prix enregistré chez la coop, en centimes
 
             public readonly Livraisons Livraisons;
             private readonly Demandes _demandes;
@@ -67,10 +68,15 @@ namespace MilleMiettes.Tests
                 {
                     Repondre(m, Coop.Destinataire, CleCoop, "error", null, "pas une BP enregistrée");
                 }
+                else if (commande == "register")
+                {
+                    Prix = m["payload"]!["args"]!["bp"]!["Special"]!["Price"]!.GetValue<int>();
+                    Repondre(m, Coop.Destinataire, CleCoop, "ok", null);
+                }
                 else
                 {
                     int quantite = m["payload"]!["args"]!["quantity"]!.GetValue<int>();
-                    long montant = quantite * 325L;
+                    long montant = quantite * Prix;
                     Repondre(m, Coop.Destinataire, MauvaiseSignature ? CleBanque : CleCoop, "ok",
                         new JsonObject { ["quantity"] = quantite, ["stock"] = quantite, ["amount"] = montant });
                     if (Paie) Solde += montant;
@@ -111,6 +117,68 @@ namespace MilleMiettes.Tests
                 CleCoop.Dispose();
                 CleBanque.Dispose();
             }
+        }
+
+        [TestMethod]
+        [DataRow("2.50", 250L)]
+        [DataRow(" 2,50 ", 250L)]
+        [DataRow("3", 300L)]
+        [DataRow("10000", 1000000L)]
+        public void LirePrix_AccepteUnPrixEnFrancs(string texte, long attendu)
+        {
+            Assert.IsTrue(Livraisons.LirePrix(texte, out long centimes));
+            Assert.AreEqual(attendu, centimes);
+        }
+
+        [TestMethod]
+        [DataRow(null)]
+        [DataRow("")]
+        [DataRow("abc")]
+        [DataRow("0")]
+        [DataRow("-1")]
+        [DataRow("1.555")]
+        [DataRow("10000.01")]
+        [DataRow("1'000")]
+        public void LirePrix_RefuseUnPrixIncorrect(string? texte)
+        {
+            Assert.IsFalse(Livraisons.LirePrix(texte, out _));
+        }
+
+        [TestMethod]
+        public async Task ChangerPrix_LaCoopPaieEnsuiteAuNouveauPrix()
+        {
+            using var s = new Services();
+            Business commerce = UnCommerce();
+
+            Assert.IsTrue(await s.Livraisons.ChangerPrix(commerce, 500, s.Etapes.Add));
+            long? solde = await s.Livraisons.Livrer(commerce, 10, s.Etapes.Add);
+
+            Assert.AreEqual(5.00f, commerce.Special.Price);
+            Assert.AreEqual(15000L, solde);
+        }
+
+        [TestMethod]
+        public async Task ChangerPrix_RefuseParLaCoopGardeLAncienPrix()
+        {
+            using var s = new Services { Refuse = true };
+            Business commerce = UnCommerce();
+
+            Assert.IsFalse(await s.Livraisons.ChangerPrix(commerce, 500, s.Etapes.Add));
+
+            Assert.AreEqual(3.25f, commerce.Special.Price);
+            Assert.AreEqual("Prix refusé par la coop : pas une BP enregistrée", s.Etapes[^1]);
+        }
+
+        [TestMethod]
+        public async Task ChangerPrix_SansConnexionGardeLAncienPrix()
+        {
+            using var s = new Services { Connecte = false };
+            Business commerce = UnCommerce();
+
+            Assert.IsFalse(await s.Livraisons.ChangerPrix(commerce, 500, s.Etapes.Add));
+
+            Assert.AreEqual(3.25f, commerce.Special.Price);
+            StringAssert.Contains(s.Etapes[^1], "Prix non changé");
         }
 
         [TestMethod]
