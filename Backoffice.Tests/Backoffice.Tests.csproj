@@ -7,6 +7,7 @@
 
   <ItemGroup>
     <PackageReference Include="JsonSchema.Net" Version="7.4.0" />
+    <PackageReference Include="MQTTnet.Server" Version="5.2.0.1603" />
   </ItemGroup>
 
   <ItemGroup>

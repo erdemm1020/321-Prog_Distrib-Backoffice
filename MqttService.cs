@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using MQTTnet;
 
@@ -12,6 +13,12 @@ public class MqttService : IAsyncDisposable
     private readonly string _topic;
     private readonly string? _utilisateur;
     private readonly string? _motDePasse;
+
+    // un ID par application ouverte : avec le même ID, le serveur coupe la première
+    private readonly string _clientId = $"erdem-{Guid.NewGuid().ToString("N")[..8]}";
+    private static readonly TimeSpan DelaiReconnexion = TimeSpan.FromSeconds(5);
+    private readonly CancellationTokenSource _arret = new();
+    private Task? _surveillance;
 
     public event Action<Time>? TimeReceived;
     public event Action<string>? CoopReceived;
@@ -27,11 +34,50 @@ public class MqttService : IAsyncDisposable
         _client.ApplicationMessageReceivedAsync += OnMessage;
     }
 
+    // Lève une exception si la première connexion échoue.
+    // Dans tous les cas, on réessaie ensuite tout seul jusqu'au DisposeAsync.
     public async Task StartAsync()
+    {
+        try
+        {
+            await ConnecterAsync();
+        }
+        finally
+        {
+            _surveillance ??= SurveillerAsync(_arret.Token);
+        }
+    }
+
+    private async Task SurveillerAsync(CancellationToken arret)
+    {
+        try
+        {
+            while (true)
+            {
+                await Task.Delay(DelaiReconnexion, arret);
+                if (_client.IsConnected) continue;
+
+                try
+                {
+                    await ConnecterAsync();
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"[MQTT] Reconnexion impossible : {ex.Message}");
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // arrêt demandé
+        }
+    }
+
+    private async Task ConnecterAsync()
     {
         var constructeur = new MqttClientOptionsBuilder()
             .WithTcpServer(_host, _port)
-            .WithClientId("erdem");
+            .WithClientId(_clientId);
 
         // pas de nom d'utilisateur : connexion sans identifiants
         if (!string.IsNullOrEmpty(_utilisateur))
@@ -40,18 +86,24 @@ public class MqttService : IAsyncDisposable
         var options = constructeur
             .Build();
 
-        await _client.ConnectAsync(options);
+        await _client.ConnectAsync(options, _arret.Token);
         Console.WriteLine($"[MQTT] Connecté à {_host}:{_port}");
 
-        // logs d'abord, pour ne rien rater
-        await _client.SubscribeAsync(Topics.Log);
-        Console.WriteLine($"[MQTT] Abonné au topic {Topics.Log}");
-
-        await _client.SubscribeAsync(Topics.Coop);
-        Console.WriteLine($"[MQTT] Abonné au topic {Topics.Coop}");
-
-        await _client.SubscribeAsync(_topic);
-        Console.WriteLine($"[MQTT] Abonné au topic {_topic}");
+        try
+        {
+            // logs d'abord, pour ne rien rater
+            foreach (string topic in new[] { Topics.Log, Topics.Coop, _topic })
+            {
+                await _client.SubscribeAsync(topic, cancellationToken: _arret.Token);
+                Console.WriteLine($"[MQTT] Abonné au topic {topic}");
+            }
+        }
+        catch
+        {
+            // connecté mais pas abonné : on coupe, pour que la surveillance recommence
+            await _client.DisconnectAsync();
+            throw;
+        }
     }
 
     private Task OnMessage(MqttApplicationMessageReceivedEventArgs e)
@@ -101,6 +153,9 @@ public class MqttService : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        _arret.Cancel();
+        if (_surveillance != null) await _surveillance;
+
         if (_client.IsConnected)
             await _client.DisconnectAsync();
         _client.Dispose();
