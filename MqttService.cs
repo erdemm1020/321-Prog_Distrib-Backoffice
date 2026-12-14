@@ -16,13 +16,28 @@ public class MqttService : IAsyncDisposable
 
     // un ID par application ouverte : avec le même ID, le serveur coupe la première
     private readonly string _clientId = $"erdem-{Guid.NewGuid().ToString("N")[..8]}";
-    private static readonly TimeSpan DelaiReconnexion = TimeSpan.FromSeconds(5);
+    // backoff exponentiel : 1, 2, 4, 8, 16 s, puis toujours 30 s
+    private const int PlafondSecondes = 30;
+    private static readonly TimeSpan Surveillance = TimeSpan.FromSeconds(1); // détecte une coupure
+    private readonly SemaphoreSlim _reessai = new(0, 1);
     private readonly CancellationTokenSource _arret = new();
     private Task? _surveillance;
 
     public event Action<Time>? TimeReceived;
     public event Action<string>? CoopReceived;
     public event Action<string>? BankReceived;
+
+    // null = connecté ; zéro = essai en cours ; sinon attente avant le prochain essai
+    public event Action<TimeSpan?>? EtatChange;
+
+    public static TimeSpan DelaiAvantEssai(int echecs) =>
+        TimeSpan.FromSeconds(Math.Min(PlafondSecondes, Math.Pow(2, echecs)));
+
+    // retry manuel : essaie tout de suite, et le backoff repart à 1 s
+    public void Reessayer()
+    {
+        if (!_client.IsConnected && _reessai.CurrentCount == 0) _reessai.Release();
+    }
 
     public MqttService(string host, int port, string topic, string? utilisateur = null, string? motDePasse = null)
     {
@@ -51,19 +66,32 @@ public class MqttService : IAsyncDisposable
 
     private async Task SurveillerAsync(CancellationToken arret)
     {
+        int echecs = 0;
         try
         {
             while (true)
             {
-                await Task.Delay(DelaiReconnexion, arret);
-                if (_client.IsConnected) continue;
+                if (_client.IsConnected)
+                {
+                    echecs = 0;
+                    await Task.Delay(Surveillance, arret);
+                    continue;
+                }
 
+                TimeSpan delai = DelaiAvantEssai(echecs);
+                Console.WriteLine($"[MQTT] Nouvel essai dans {delai.TotalSeconds} s");
+                EtatChange?.Invoke(delai);
+                if (await _reessai.WaitAsync(delai, arret)) echecs = -1; // demandé à la main
+
+                EtatChange?.Invoke(TimeSpan.Zero);
                 try
                 {
                     await ConnecterAsync();
+                    echecs = 0;
                 }
                 catch (Exception ex)
                 {
+                    echecs++;
                     Console.WriteLine($"[MQTT] Reconnexion impossible : {ex.Message}");
                 }
             }
@@ -105,6 +133,8 @@ public class MqttService : IAsyncDisposable
             await _client.DisconnectAsync();
             throw;
         }
+
+        EtatChange?.Invoke(null);
     }
 
     private Task OnMessage(MqttApplicationMessageReceivedEventArgs e)

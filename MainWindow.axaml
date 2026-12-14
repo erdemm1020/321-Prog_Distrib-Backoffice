@@ -39,6 +39,13 @@
         </DockPanel>
     </Border>
 
+    <!-- état de la connexion MQTT -->
+    <DockPanel DockPanel.Dock="Bottom" Margin="10,0,10,6" MinHeight="26">
+        <Button x:Name="ReessayerButton" DockPanel.Dock="Right" Classes="xp" Content="Réessayer maintenant"
+                Click="OnClick_Reessayer" IsVisible="False" />
+        <TextBlock x:Name="MqttStatus" Foreground="Black" VerticalAlignment="Center" />
+    </DockPanel>
+
     <TabControl Margin="8">
     <TabItem Header="Boutique">
     <Grid Margin="12">

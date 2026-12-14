@@ -74,6 +74,10 @@ public partial class MainWindow : Window
         {
             mqtt = new MqttService(Serveur.Adresse, Serveur.Port, Topics.Heure, Serveur.Utilisateur, Serveur.MotDePasse);
 
+            MqttStatus.Text = "MQTT : connexion...";
+            mqtt.EtatChange += prochain =>
+                Dispatcher.UIThread.Post(() => AfficherEtatMqtt(prochain));
+
             mqtt.CoopReceived += json =>
                 Dispatcher.UIThread.Post(() => OnCoopRecu(json));
 
@@ -106,6 +110,21 @@ public partial class MainWindow : Window
             return false;
         }
     }
+
+    // null = connecté ; zéro = essai en cours ; sinon attente avant le prochain essai
+    private void AfficherEtatMqtt(TimeSpan? prochain)
+    {
+        MqttStatus.Text = prochain switch
+        {
+            null => "MQTT : connecté",
+            { Ticks: 0 } => "MQTT : essai de connexion...",
+            _ => $"MQTT : déconnecté, nouvel essai dans {prochain.Value.TotalSeconds} s"
+        };
+        ReessayerButton.IsVisible = prochain != null;
+        ReessayerButton.IsEnabled = prochain != TimeSpan.Zero;
+    }
+
+    private void OnClick_Reessayer(object? sender, RoutedEventArgs e) => mqtt?.Reessayer();
 
     protected override async void OnClosed(EventArgs e)
     {
@@ -221,7 +240,7 @@ public partial class MainWindow : Window
         bool connecte = await InitMqttAsync();
         TopicsStatus.Text += connecte
             ? $" Connecté à {Serveur.Adresse}:{Serveur.Port}."
-            : $" Connexion impossible à {Serveur.Adresse}:{Serveur.Port}, nouvel essai toutes les 5 s.";
+            : $" Connexion impossible à {Serveur.Adresse}:{Serveur.Port}, nouveaux essais automatiques.";
         TopicsButton.IsEnabled = true;
     }
 
