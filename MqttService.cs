@@ -22,6 +22,7 @@ public class MqttService : IAsyncDisposable
 
     public event Action<Time>? TimeReceived;
     public event Action<string>? CoopReceived;
+    public event Action<string>? BankReceived;
 
     public MqttService(string host, int port, string topic, string? utilisateur = null, string? motDePasse = null)
     {
@@ -92,7 +93,7 @@ public class MqttService : IAsyncDisposable
         try
         {
             // logs d'abord, pour ne rien rater
-            foreach (string topic in new[] { Topics.Log, Topics.Coop, _topic })
+            foreach (string topic in new[] { Topics.Log, Topics.Coop, Topics.Banque, _topic })
             {
                 await _client.SubscribeAsync(topic, cancellationToken: _arret.Token);
                 Console.WriteLine($"[MQTT] Abonné au topic {topic}");
@@ -122,6 +123,13 @@ public class MqttService : IAsyncDisposable
         if (e.ApplicationMessage.Topic == Topics.Coop)
         {
             CoopReceived?.Invoke(json);
+            return Task.CompletedTask;
+        }
+
+        // réponses de la banque
+        if (e.ApplicationMessage.Topic == Topics.Banque)
+        {
+            BankReceived?.Invoke(json);
             return Task.CompletedTask;
         }
 

@@ -69,6 +69,19 @@ namespace MilleMiettes.Tests
         }
 
         [TestMethod]
+        public async Task ReponseDeLaBanque_ArriveParBankReceived()
+        {
+            int port = PortLibre();
+            using MqttServer serveur = await LancerServeur(port);
+            await using var service = Service(port);
+            var recu = new TaskCompletionSource<string>();
+            service.BankReceived += json => recu.TrySetResult(json);
+            await service.StartAsync();
+
+            await PublierJusqua(serveur, recu, Topics.Banque);
+        }
+
+        [TestMethod]
         public async Task ApresDispose_PlusDeReconnexion()
         {
             int port = PortLibre();
@@ -93,12 +106,12 @@ namespace MilleMiettes.Tests
         }
 
         // publie toutes les 200 ms jusqu'à ce que le service reçoive (il lui faut le temps de revenir)
-        private static async Task PublierJusqua(MqttServer serveur, TaskCompletionSource<string> recu)
+        private static async Task PublierJusqua(MqttServer serveur, TaskCompletionSource<string> recu, string? topic = null)
         {
             var fin = DateTime.UtcNow + Attente;
             while (!recu.Task.IsCompleted && DateTime.UtcNow < fin)
             {
-                var message = new MqttApplicationMessageBuilder().WithTopic(Topics.Coop).WithPayload("bonjour").Build();
+                var message = new MqttApplicationMessageBuilder().WithTopic(topic ?? Topics.Coop).WithPayload("bonjour").Build();
                 await serveur.InjectApplicationMessage(new InjectedMqttApplicationMessage(message) { SenderClientId = "test" });
                 await Task.Delay(200);
             }
